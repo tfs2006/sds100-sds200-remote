@@ -125,6 +125,8 @@
   details{ border:2px solid var(--border); border-radius:14px; background:var(--surface); padding:12px 14px; margin:12px 0; }
   summary{ cursor:pointer; font-weight:700; }
   .note{ font-size:calc(var(--base) - 1px); color:var(--muted); }
+  .page-footer{ margin-top:28px; padding-top:16px; border-top:1px solid var(--border); text-align:center; font-size:calc(var(--base) - 1px); color:var(--muted); }
+  .page-footer a{ color:var(--accent); }
   .sr{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 </style>
 </head>
@@ -212,6 +214,11 @@
     <p>No audio. USB serial carries commands and status only, so this page cannot play the radio's audio, draw a waterfall, or record. The sound comes from the radio itself.</p>
     <p>Live testing on a real SDS100 and a real SDS200 is still owed. The commands are the shared Uniden serial set, and ScanPilot's Live Control uses the same code, but this page has not been tested on real hardware yet.</p>
   </details>
+  <footer class="page-footer">
+    <a href="https://www.boyandascanner.com/remote/">SDS150 remote</a>
+    <span aria-hidden="true"> | </span>
+    <a href="https://buymeacoffee.com/boyandascanner">Buy me a coffee</a>
+  </footer>
   </div>
 </div>
 <script>

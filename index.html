@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDS100 and SDS200 Community Remote</title>
+<style>
+  /* Same look as the SDS150 Community Remote: a dark radio face, a
+     bright LCD screen, chunky tactile keys, amber accents. Text stays
+     large and high contrast. This page is USB serial only. There is no
+     Bluetooth on the SDS100 or SDS200, and no audio comes over the
+     cable, so there is no waterfall and no recording here. */
+  :root{
+    --bg:#101216; --fg:#f4f4f4; --muted:#c9cdd6; --surface:#1b1e24;
+    --surface2:#23272f; --border:#454b56; --accent:#ffb000; --accent-fg:#181200;
+    --warn:#ff7a7a; --ok:#7dff9e; --hl:#3a2f00;
+    --lcd-bg:#04120a; --lcd-fg:#d9ffd9; --lcd-glow:rgba(120,255,140,.16);
+    --key-bg:#2a2e36; --key-bg2:#1a1d22; --key-fg:#ffffff; --key-border:#565d68;
+    --base:19px; --mirror:26px; --btn:20px; --key:80px;
+  }
+  *{ box-sizing:border-box; }
+  body{
+    margin:0; background:var(--bg); color:var(--fg);
+    font-family:"Atkinson Hyperlegible", Verdana, Arial, sans-serif;
+    font-size:var(--base); line-height:1.5; letter-spacing:0.12em; word-spacing:0.16em;
+  }
+  .wrap{ max-width:760px; margin:0 auto; padding:12px 14px 48px; }
+  @media (min-width:1000px){
+    .wrap{ max-width:1180px; }
+    .keypad{ grid-template-columns:repeat(6, 1fr); max-width:none; gap:8px; }
+    .keypad button{ min-height:48px; height:48px; }
+    .keypad button .k-num{ font-size:calc(var(--btn) + 4px); }
+    .keypad button.soft{ height:48px; }
+    .keypad button.fn{ height:48px; }
+    h2{ margin:8px 0 4px; }
+    h1{ font-size:calc(var(--base) + 4px); margin:4px 0 2px; }
+    .row button{ min-height:36px; padding:6px 12px; font-size:17px; }
+    .device{ padding:10px 16px 14px; margin-top:6px; }
+    .note{ font-size:calc(var(--base) - 3px); margin:6px 0; }
+    .status{ padding:6px 14px; margin:6px 0; }
+    .mirror{ padding:10px 14px; margin:8px 0; font-size:24px; }
+    .keypad{ margin:8px 0; }
+    .volrow .vbtn{ width:52px; height:52px; font-size:24px; }
+    .volrow input[type="range"]{ height:40px; }
+    .title-row{ display:flex; align-items:center; gap:12px; }
+    .title-row h1{ flex:0 0 auto; }
+    .title-row .status{ flex:1; text-align:right; margin:0; padding:4px 10px; font-size:18px; }
+    .sr-desk{ position:absolute!important; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  }
+  .device{
+    background:linear-gradient(180deg, var(--surface2), var(--surface));
+    border:2px solid var(--border); border-radius:22px;
+    padding:16px 16px 20px; margin-top:10px;
+    box-shadow:0 10px 30px rgba(0,0,0,.45);
+  }
+  h1{ font-size:calc(var(--base) + 10px); line-height:1.2; margin:6px 0 2px; letter-spacing:.06em; }
+  h1 .brand{ color:var(--accent); }
+  h2{ font-size:calc(var(--base) + 4px); margin:26px 0 8px; }
+  p{ margin:8px 0; }
+  .row{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  button{
+    font-family:inherit; font-size:var(--btn); font-weight:700;
+    color:var(--key-fg); background:linear-gradient(180deg, var(--key-bg), var(--key-bg2));
+    border:2px solid var(--key-border);
+    border-radius:12px; padding:12px 18px; min-height:48px; min-width:48px;
+    cursor:pointer; touch-action:manipulation;
+    box-shadow:0 3px 0 rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.18);
+  }
+  button:active{ transform:translateY(2px); box-shadow:0 1px 0 rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.12); }
+  button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible{
+    outline:4px solid var(--accent); outline-offset:2px;
+  }
+  button.primary{ background:var(--accent); color:var(--accent-fg); border-color:var(--accent); box-shadow:0 3px 0 rgba(0,0,0,.5); }
+  button[aria-pressed="true"]{ background:var(--hl); color:var(--fg); }
+  button:disabled{ opacity:0.45; cursor:default; }
+  select{
+    font-family:inherit; font-size:var(--btn); font-weight:700;
+    color:var(--key-fg); background:var(--surface2);
+    border:2px solid var(--key-border); border-radius:12px; padding:10px 12px; min-height:48px;
+  }
+  .status{ font-size:calc(var(--base) + 2px); font-weight:700; padding:12px 14px;
+    border:2px solid var(--border); border-radius:14px; background:var(--surface); margin:10px 0; }
+  .status.ok{ color:var(--ok); } .status.bad{ color:var(--warn); }
+  .status .step{ color:var(--muted); font-weight:400; display:block; font-size:var(--base); }
+  /* LCD screen: dark glass, bright text, soft glow, like the radio display.
+     Monospace, because the radio screen is a character grid. Lines wrap at
+     the model's column width instead of scrolling off the edge: 30 columns
+     for the SDS200 (480 pixel panel, same as the SDS150) and 15 for the
+     SDS100 (240 pixel panel, half as wide). */
+  .mirror{
+    border:2px solid var(--border); border-radius:14px;
+    background:var(--lcd-bg); color:var(--lcd-fg);
+    background-image:repeating-linear-gradient(0deg, rgba(0,0,0,.14) 0 1px, transparent 1px 3px);
+    box-shadow:inset 0 0 24px var(--lcd-glow), inset 0 2px 8px rgba(0,0,0,.6);
+    padding:14px; margin:12px 0; overflow-x:auto; white-space:pre-wrap;
+    overflow-wrap:break-word;
+    font-family:ui-monospace, "Cascadia Mono", Consolas, "Roboto Mono", monospace;
+    font-size:var(--mirror); font-weight:700; line-height:1.35;
+    text-shadow:0 0 8px var(--lcd-glow);
+  }
+  .lcd{ font-size:calc(var(--mirror) - 2px); line-height:1.45; }
+  .lcd .lcd-line{ white-space:pre; display:block; }
+  .lcd .lcd-big{ font-size:calc(var(--mirror) + 4px); }
+  .lcd .lcd-freq{ font-size:calc(var(--mirror) + 10px); letter-spacing:.04em; }
+  .lcd .lcd-chips{ font-size:calc(var(--mirror) - 6px); opacity:.9; }
+  .keypad{ display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin:12px 0; max-width:560px; }
+  .keypad button{ height:var(--key); font-size:calc(var(--btn) + 6px); border-radius:16px;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0; line-height:1.1; padding:6px 4px; }
+  .keypad button .k-num{ font-size:calc(var(--btn) + 10px); font-weight:700; line-height:1; }
+  .keypad button .k-sub{ font-size:calc(var(--btn) - 8px); font-weight:700; letter-spacing:.04em; opacity:.85; }
+  .keypad button.soft{ height:52px; font-size:calc(var(--btn) - 2px); border-radius:10px;
+    background:var(--surface2); }
+  .keypad button.fn{ height:56px; font-size:calc(var(--btn) - 4px); border-radius:10px; }
+  .volrow{ display:flex; gap:12px; align-items:center; margin:10px 0; flex-wrap:wrap; }
+  .volrow span{ flex:0 0 240px; }
+  .volrow input[type="range"]{ flex:1; min-width:160px; height:48px; accent-color:var(--accent); }
+  .volrow .vbtn{ width:64px; height:64px; font-size:28px; }
+  .log{
+    border:2px solid var(--border); border-radius:14px; background:#000; color:#7dff9e;
+    font-family:ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size:16px; line-height:1.5; padding:10px 12px; margin:10px 0;
+    min-height:96px; max-height:180px; overflow-y:auto; white-space:pre-wrap;
+    overflow-wrap:break-word;
+  }
+  details{ border:2px solid var(--border); border-radius:14px; background:var(--surface); padding:12px 14px; margin:12px 0; }
+  summary{ cursor:pointer; font-weight:700; }
+  .note{ font-size:calc(var(--base) - 1px); color:var(--muted); }
+  .sr{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="device">
+  <div class="title-row">
+  <h1>SDS100 / SDS200 <span class="brand">Community Remote</span></h1>
+  <div class="status bad" id="status" role="status">Not connected.</div>
+  </div>
+  <p class="note">USB cable only. This page talks to the radio over USB serial. There is no Bluetooth on the SDS100 or SDS200, and no audio comes over the cable, so the sound stays on the radio itself. No waterfall and no recording here.</p>
+  <div class="row">
+    <label for="modelSel">My radio</label>
+    <select id="modelSel" aria-label="Radio model">
+      <option value="SDS100">SDS100</option>
+      <option value="SDS200" selected>SDS200</option>
+    </select>
+    <button id="btnConnect" type="button" class="primary">Connect to radio</button>
+    <button id="btnReconnect" type="button">Reconnect</button>
+    <button id="btnDemo" type="button" aria-pressed="false">Demo mode</button>
+    <button id="btnDisconnect" type="button">Disconnect</button>
+  </div>
+
+  <h2 class="sr-desk">Radio screen</h2>
+  <div class="mirror lcd" id="lcdMirror" aria-label="Radio display, live mirror" tabindex="0">Radio screen will appear here.</div>
+  <p class="note" id="demoNote" hidden>Demo mode: this screen is simulated, not a real radio.</p>
+
+  <h2 class="sr-desk">Keypad</h2>
+  <div class="keypad" role="group" aria-label="Radio keypad">
+    <button type="button" data-code="A" data-label="System" class="soft" aria-label="System">SYSTEM</button>
+    <button type="button" data-code="B" data-label="Department" class="soft" aria-label="Department">DEPT</button>
+    <button type="button" data-code="C" data-label="Channel" class="soft" aria-label="Channel">CHANNEL</button>
+    <button type="button" data-code="M" data-label="Menu" aria-label="Menu">MENU</button>
+    <button type="button" data-code="&lt;" data-label="Left arrow" aria-label="Left arrow">&#8592;</button>
+    <button type="button" data-code="&gt;" data-label="Right arrow" aria-label="Right arrow">&#8594;</button>
+    <button type="button" data-code="1" data-label="Digit 1" aria-label="Digit 1, Search 1"><span class="k-num">1</span><span class="k-sub">SRCH1</span></button>
+    <button type="button" data-code="2" data-label="Digit 2" aria-label="Digit 2, Search 2"><span class="k-num">2</span><span class="k-sub">SRCH2</span></button>
+    <button type="button" data-code="3" data-label="Digit 3" aria-label="Digit 3, Search 3"><span class="k-num">3</span><span class="k-sub">SRCH3</span></button>
+    <button type="button" data-code="4" data-label="Digit 4" aria-label="Digit 4, Attenuator"><span class="k-num">4</span><span class="k-sub">ATT</span></button>
+    <button type="button" data-code="5" data-label="Digit 5" aria-label="Digit 5, Dimmer"><span class="k-num">5</span><span class="k-sub">DIM</span></button>
+    <button type="button" data-code="6" data-label="Digit 6" aria-label="Digit 6, Weather"><span class="k-num">6</span><span class="k-sub">WX</span></button>
+    <button type="button" data-code="7" data-label="Digit 7" aria-label="Digit 7, Intermediate frequency exchange"><span class="k-num">7</span><span class="k-sub">IFX</span></button>
+    <button type="button" data-code="8" data-label="Digit 8" aria-label="Digit 8, Reverse"><span class="k-num">8</span><span class="k-sub">REV</span></button>
+    <button type="button" data-code="9" data-label="Digit 9" aria-label="Digit 9, Display"><span class="k-num">9</span><span class="k-sub">DISP</span></button>
+    <button type="button" data-code="." data-label="Decimal point" aria-label="Decimal point, No, Priority"><span class="k-num">.</span><span class="k-sub">NO<br>PRI</span></button>
+    <button type="button" data-code="0" data-label="Digit 0" aria-label="Digit 0, Level"><span class="k-num">0</span><span class="k-sub">LVL</span></button>
+    <button type="button" data-code="E" data-label="Yes" aria-label="Yes, Quick search"><span class="k-num">E</span><span class="k-sub">YES<br>Q.SRCH</span></button>
+    <button type="button" data-code="S" data-label="Scan" class="fn" aria-label="Scan, resume scanning">SCAN</button>
+    <button type="button" data-code="H" data-label="Hold" class="fn" aria-label="Hold on this channel">HOLD</button>
+    <button type="button" data-code="L" data-label="Avoid" class="fn" aria-label="Avoid">AVOID</button>
+    <button type="button" data-code="Y" data-label="Replay" class="fn" aria-label="Replay">REPLAY</button>
+    <button type="button" data-code="Z" data-label="ZIP services" class="fn" aria-label="ZIP services"><span>ZIP</span><span class="k-sub">SERVICES</span></button>
+    <button type="button" data-code="F" data-label="Function" class="fn" aria-label="Function">FUNC</button>
+    <button type="button" data-code="^" data-label="Rotary push" class="fn" aria-label="Rotary push, volume and squelch">ROT</button>
+  </div>
+  <p class="note">Every key goes to the radio over USB. There is no backlight key in the Uniden serial spec, so it is not mapped. Use the radio's own backlight button for now.</p>
+
+  <h2>Radio volume and squelch</h2>
+  <div class="volrow">
+    <button class="vbtn" type="button" id="volDown" aria-label="Volume down">-</button>
+    <label for="volSlider" class="sr">Volume</label>
+    <input type="range" id="volSlider" min="0" max="29" step="1" value="10" aria-label="Volume level">
+    <button class="vbtn" type="button" id="volUp" aria-label="Volume up">+</button>
+    <span id="volVal" aria-live="polite">Volume 10</span>
+  </div>
+  <div class="volrow">
+    <button class="vbtn" type="button" id="sqlDown" aria-label="Squelch down">-</button>
+    <label for="sqlSlider" class="sr">Squelch</label>
+    <input type="range" id="sqlSlider" min="0" max="19" step="1" value="2" aria-label="Squelch level">
+    <button class="vbtn" type="button" id="sqlUp" aria-label="Squelch up">+</button>
+    <span id="sqlVal" aria-live="polite">Squelch 2</span>
+  </div>
+
+  <h2>Messages</h2>
+  <div class="log" id="log" aria-live="polite"></div>
+
+  <details>
+    <summary>How to connect</summary>
+    <p>First, plug your radio into the computer with its USB cable. When the radio asks, choose Serial Port mode, not Mass Storage. Then click Connect to radio and pick the Uniden port from the popup. If the list is empty, the radio is probably in Mass Storage mode: unplug it, plug it back in, choose Serial Port mode when it asks, then try again.</p>
+    <p>This page needs Chrome, Edge, or Opera on a desktop computer. It uses the Web Serial API, which Firefox, Safari, and phones do not have. It does not work on iPhone.</p>
+  </details>
+  <details>
+    <summary>Honest limits</summary>
+    <p>USB cable only. The SDS100 and SDS200 have no Bluetooth, so the wireless remote from the SDS150 cannot work here. The SDS200 also has an Ethernet port, but a browser page cannot talk raw TCP to it, so Ethernet remote is not in this build. ProScan and SDS Remote cover the SDS200 over Ethernet.</p>
+    <p>No audio. USB serial carries commands and status only, so this page cannot play the radio's audio, draw a waterfall, or record. The sound comes from the radio itself.</p>
+    <p>Live testing on a real SDS100 and a real SDS200 is still owed. The commands are the shared Uniden serial set, and ScanPilot's Live Control uses the same code, but this page has not been tested on real hardware yet.</p>
+  </details>
+  </div>
+</div>
+<script>
+"use strict";
+/* SDS100 and SDS200 Community Remote, USB serial edition.
+   Transport: Web Serial API, 115200 baud, Uniden vendor 0x1965.
+   Commands are the shared Uniden SDS series serial set (Remote Command
+   Specification V2.00, models SDS100, SDS200, SDS150): MDL, VER, STS,
+   VOL, SQL, and KEY,<code>,P. Status parsing, volume and squelch
+   handling are copied from ScanPilot Live Control (src/lib/serial.ts
+   and src/components/Live.tsx). Key codes come from the Uniden key
+   table as reproduced in sdsctl (SDS200 spec p.35) and the SDS150
+   PacketLogger capture: SYSTEM=A, DEPT=B, CHANNEL=C, REPLAY=Y, ZIP=Z,
+   FUNCTION=F, ROT (rotary push)=^, MENU=M, E, digits 0-9, decimal point,
+   AVOID=L, SCAN=S, HOLD=H, knob left and right are < and >. V is the
+   volume knob push and Q is the squelch knob push, not level setters,
+   so they are never used here. There is no backlight key in the spec,
+   so it stays not-mapped. Never use SYS=S for System, DEPT=D, or
+   AVOID=A: those were early guesses and they are wrong. */
+function $(id){ return document.getElementById(id); }
+
+/* Mirror grid width, from the panel pixel widths at the SDS150's
+   16 pixel character cell. SDS200 panel is 480x320, same as the
+   SDS150, so 30 columns. SDS100 panel is 240x320, half as wide, so
+   15 columns. Long names wrap on the SDS100 mirror because the real
+   screen is half as wide. */
+var MODEL_COLS = { SDS100: 15, SDS200: 30 };
+
+/* Uniden SDS100/SDS150/SDS200 remote command protocol over USB serial
+   (Web Serial API). Copied from ScanPilot src/lib/serial.ts. */
+function UnidenSerial(){
+  this.port = null; this.reader = null; this.writer = null;
+  this.buf = ""; this.waiters = []; this.onLine = null; this.onError = null;
+  this.sendChain = Promise.resolve();
+}
+UnidenSerial.supported = function(){
+  return typeof navigator !== "undefined" && "serial" in navigator;
+};
+UnidenSerial.prototype.connect = async function(){
+  var nav = navigator;
+  /* Ask once, inside the tap that called us. Chrome only allows the port
+     picker while handling a user gesture. */
+  this.port = await nav.serial.requestPort({ filters: [{ usbVendorId: 0x1965 }] });
+  await this.port.open({ baudRate: 115200 });
+  this.writer = this.port.writable.getWriter();
+  this.readLoop();
+};
+UnidenSerial.prototype.readLoop = async function(){
+  var self = this;
+  var dec = new TextDecoder();
+  this.reader = this.port.readable.getReader();
+  try {
+    while (true) {
+      var r = await this.reader.read();
+      if (r.done) break;
+      /* stream: true so a multi-byte character split across USB chunks
+         is not mangled into replacement characters. */
+      this.buf += dec.decode(r.value, { stream: true });
+      var i;
+      while ((i = this.buf.indexOf("\r")) >= 0) {
+        var line = this.buf.slice(0, i).replace(/\n/g, "");
+        this.buf = this.buf.slice(i + 1);
+        if (!line) continue;
+        if (self.onLine) self.onLine(line);
+        var w = self.waiters.shift(); if (w) w(line);
+      }
+    }
+  } catch (e) {
+    /* Surface read failures (unplugged radio, released port) so the UI
+       can drop its Connected state instead of polling a dead port. */
+    if (self.onError) self.onError(e);
+  }
+};
+UnidenSerial.prototype.send = function(cmd, timeout){
+  var self = this;
+  if (!this.writer) return Promise.reject(new Error("Not connected"));
+  if (timeout === undefined) timeout = 1500;
+  /* Serialize sends through one chain: replies are matched to requests
+     by FIFO order, so two commands in flight at once can pair replies
+     with the wrong waiter. */
+  var run = async function(){
+    var p = new Promise(function(res){
+      var t = setTimeout(function(){
+        var k = self.waiters.indexOf(f);
+        if (k >= 0) self.waiters.splice(k, 1);
+        res("TIMEOUT");
+      }, timeout);
+      var f = function(l){ clearTimeout(t); res(l); };
+      self.waiters.push(f);
+    });
+    await self.writer.write(new TextEncoder().encode(cmd + "\r"));
+    return p;
+  };
+  var result = this.sendChain.then(run, run);
+  this.sendChain = result.catch(function(){ return undefined; });
+  return result;
+};
+UnidenSerial.prototype.disconnect = async function(){
+  try { if (this.reader) await this.reader.cancel(); if (this.reader) this.reader.releaseLock(); } catch (e) {}
+  try { if (this.writer) this.writer.releaseLock(); if (this.port) await this.port.close(); } catch (e) {}
+  this.port = null; this.writer = null;
+};
+
+/* Parse the SDS status snapshot (the STS reply) into screen fields.
+   Copied from ScanPilot src/components/Live.tsx. The reply is a
+   comma-separated dump of the radio's own display lines plus labeled
+   values, so the labeled values are pulled by pattern and the plain
+   text lines are kept in order. */
+var EMPTY_STS = { lines: [], freq: "", mode: "", nac: "", rssi: "", batt: "", vol: null, sql: null };
+function parseSts(raw){
+  var clean = function(t){
+    return t.replace(/[�\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim();
+  };
+  var freqM = raw.match(/(\d{2,3}\.\d{3,6})\s*MHz/);
+  var nacM = raw.match(/NAC:\s*([0-9A-Fa-f]+h?)/i);
+  var rssiM = raw.match(/RSSI:\s*(-?\d+)\s*dBm/i);
+  var battM = raw.match(/Batt:\s*([\d.]+)\s*V/i);
+  var volM = raw.match(/VOL:\s*(\d+)/);
+  var sqlM = raw.match(/SQL:\s*(\d+)/);
+  var modeM = raw.match(/\b(P25|DMR|NXDN|NFM|FM|AM)\b/);
+  var skip = function(t){
+    return !t || t === "STS" || /^[01]{8,}$/.test(t) || /^[0-9]+$/.test(t) || t === "OFF" ||
+      /^(F0|S0|D0):/.test(t) || /^(Sys ID|UID)/.test(t) || t.indexOf("SYSTEM DEPT CHANNEL") >= 0 ||
+      t.indexOf("********") >= 0 || /Batt:|RSSI:|VOL:|SQL:|NAC:/.test(t) ||
+      /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\d{2}\s+\d{2}:\d{2}/.test(t);
+  };
+  var lines = raw.split(",").map(clean).filter(function(t){ return !skip(t); });
+  return {
+    lines: lines,
+    freq: freqM ? parseFloat(freqM[1]).toFixed(4) : "",
+    mode: modeM ? modeM[1] : "",
+    nac: nacM ? nacM[1] : "",
+    rssi: rssiM ? rssiM[1] : "",
+    batt: battM ? battM[1] : "",
+    vol: volM ? parseInt(volM[1], 10) : null,
+    sql: sqlM ? parseInt(sqlM[1], 10) : null
+  };
+}
+
+/* Demo frames: canned STS replies in the real format, so the page can
+   be tried with no radio. These are simulated screens written for this
+   demo, not captures from a real radio. They cycle while Demo mode is
+   on. Frame order puts the channel or activity line last, which is the
+   line the mirror shows biggest. */
+var DEMO_FRAMES = [
+  "STS,00000000000000000000,Washington County,00000000,ID Searching,00000000,St. George Simulcast,00000000,774.481250MHz,00000000,P25 NAC:FAh,00000000,Sys ID: 28h,00000000,RSSI: -62dBm,00000000,Batt: 4.18V,00000000,VOL: 10 SQL: 2,00000000",
+  "STS,00000000000000000000,Washington County,00000000,St. George Simulcast,00000000,774.481250MHz,00000000,TGID:7425,00000000,St. George Fire 1,00000000,RSSI: -58dBm,00000000,Batt: 4.18V,00000000,VOL: 10 SQL: 2,00000000",
+  "STS,00000000000000000000,Washington County,00000000,154.1600MHz FM,00000000,St. George FD 1,00000000,RSSI: -71dBm,00000000,Batt: 4.15V,00000000,VOL: 10 SQL: 2,00000000"
+];
+
+/* ---- state ---- */
+var S = {
+  connected: false, demo: false, model: "SDS200",
+  mdl: "", ver: "", vol: 10, sql: 2,
+  sts: EMPTY_STS, serial: null, poll: null,
+  sliderTouched: 0, demoTimer: null, demoIdx: 0, demoStatus: null
+};
+
+function setStatus(msg, ok){
+  var el = $("status");
+  el.textContent = msg;
+  el.className = "status " + (ok ? "ok" : "bad");
+}
+function logLine(msg){
+  var el = $("log");
+  var lines = el.textContent ? el.textContent.split("\n") : [];
+  lines.push(msg);
+  if (lines.length > 8) lines = lines.slice(lines.length - 8);
+  el.textContent = lines.join("\n");
+  el.scrollTop = el.scrollHeight;
+}
+function esc(s){
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function wrapLine(text, cols){
+  var out = [];
+  var t = String(text);
+  while (t.length > cols) { out.push(t.slice(0, cols)); t = t.slice(cols); }
+  out.push(t);
+  return out;
+}
+
+/* Mirror rendering. Header and status lines are picked by index, not
+   by value, the same rule ScanPilot Live Control uses: the status line
+   is the first line mentioning search, scan, hold, or lockout, else the
+   last line. The header is the other top line. Long lines wrap at the
+   model column width. */
+function renderMirror(){
+  var el = $("lcdMirror");
+  if (!S.connected && !S.demo) {
+    el.textContent = "Radio screen will appear here.";
+    return;
+  }
+  var cols = MODEL_COLS[S.model] || 30;
+  var lines = S.sts.lines.slice();
+  var statusIdx = -1;
+  for (var i = 0; i < lines.length; i++) {
+    if (/search|scan|hold|lockout/i.test(lines[i])) { statusIdx = i; break; }
+  }
+  if (statusIdx < 0) statusIdx = lines.length - 1;
+  var statusLine = (S.demo && S.demoStatus) ? S.demoStatus : (lines[statusIdx] || "");
+  var headerIdx = lines.length > 1 && 1 !== statusIdx ? 1 : (0 !== statusIdx ? 0 : -1);
+  var headerLine = headerIdx >= 0 ? (lines[headerIdx] || "") : "";
+  var subLines = [];
+  for (var j = 0; j < lines.length; j++) {
+    if (j !== statusIdx && j !== headerIdx) subLines.push(lines[j]);
+  }
+  subLines = subLines.slice(0, 2);
+  var html = "";
+  var headerText = headerLine + (S.sts.mode ? "  " + S.sts.mode : "");
+  wrapLine(headerText, cols).forEach(function(l){
+    html += '<span class="lcd-line">' + esc(l) + "</span>";
+  });
+  wrapLine(statusLine, cols).forEach(function(l){
+    html += '<span class="lcd-line lcd-big">' + esc(l) + "</span>";
+  });
+  subLines.forEach(function(l){
+    wrapLine(l, cols).forEach(function(w){
+      html += '<span class="lcd-line">' + esc(w) + "</span>";
+    });
+  });
+  if (S.sts.freq) {
+    html += '<span class="lcd-line lcd-freq">' + esc(S.sts.freq) + "</span>";
+  }
+  var chips = [];
+  if (S.sts.nac) chips.push("NAC " + S.sts.nac);
+  if (S.sts.rssi) chips.push("SIGNAL " + S.sts.rssi + " dBm");
+  if (S.sts.batt) chips.push(S.sts.batt + "V");
+  if (chips.length) {
+    html += '<span class="lcd-line lcd-chips">' + esc(chips.join("   ")) + "</span>";
+  }
+  el.innerHTML = html;
+}
+
+function setVolLabel(v){ $("volSlider").value = v; $("volVal").textContent = "Volume " + v; }
+function setSqlLabel(v){ $("sqlSlider").value = v; $("sqlVal").textContent = "Squelch " + v; }
+
+/* ---- connect / disconnect ---- */
+async function connect(){
+  if (S.demo) stopDemo();
+  if (!UnidenSerial.supported()) {
+    setStatus("Live USB control needs Chrome, Edge, or Opera on desktop (Web Serial API).", false);
+    logLine("Web Serial is not in this browser. Use Chrome, Edge, or Opera on a desktop computer.");
+    return;
+  }
+  try {
+    var u = new UnidenSerial();
+    u.onError = function(){
+      if (S.poll) clearInterval(S.poll);
+      S.poll = null;
+      if (S.connected) { S.connected = false; setStatus("Scanner disconnected.", false); logLine("Scanner disconnected."); renderMirror(); }
+    };
+    await u.connect();
+    S.serial = u;
+    var mdl = await u.send("MDL");
+    var ver = await u.send("VER");
+    /* A silent radio (Mass Storage mode, wrong port) answers nothing;
+       do not present that as a connection. */
+    if (mdl === "TIMEOUT" || ver === "TIMEOUT" || !mdl) {
+      logLine("The scanner did not answer. If it asked, choose Serial Port mode (not Mass Storage), then try again.");
+      setStatus("The scanner did not answer.", false);
+      await u.disconnect();
+      S.serial = null;
+      return;
+    }
+    S.connected = true;
+    S.mdl = (mdl.split(",")[1] || mdl).trim();
+    S.ver = (ver.split(",")[1] || ver).trim();
+    if (S.mdl === "SDS100" || S.mdl === "SDS200") {
+      S.model = S.mdl;
+      $("modelSel").value = S.mdl;
+    }
+    setStatus("Connected: " + (S.mdl || S.model) + ".", true);
+    logLine("Connected: " + S.mdl + "  firmware " + S.ver);
+    var v = await u.send("VOL");
+    var q = await u.send("SQL");
+    if (typeof v === "string" && v.indexOf("VOL,") === 0) { S.vol = parseInt(v.split(",")[1], 10) || 0; setVolLabel(S.vol); }
+    if (typeof q === "string" && q.indexOf("SQL,") === 0) { S.sql = parseInt(q.split(",")[1], 10) || 0; setSqlLabel(S.sql); }
+    S.poll = setInterval(async function(){
+      var r = await u.send("STS", 900);
+      if (typeof r === "string" && r.indexOf("STS") === 0) {
+        var p = parseSts(r);
+        S.sts = p;
+        renderMirror();
+        if (Date.now() - S.sliderTouched > 2500) {
+          if (p.vol !== null) { S.vol = p.vol; setVolLabel(p.vol); }
+          if (p.sql !== null) { S.sql = p.sql; setSqlLabel(p.sql); }
+        }
+      }
+    }, 800);
+  } catch (e) {
+    var msg = (e && e.message) || "";
+    var name = (e && e.name) || "";
+    if (name === "NotFoundError" || /no port selected/i.test(msg)) {
+      logLine("No scanner port picked. If the list was empty, the scanner is probably in Mass Storage mode: unplug it, plug it back in, choose Serial Port mode when it asks, then tap Connect to radio again.");
+      setStatus("No scanner port picked.", false);
+    } else if (name === "SecurityError" || /user gesture/i.test(msg)) {
+      logLine("Chrome blocked the port request. Tap Connect to radio again.");
+      setStatus("Chrome blocked the port request.", false);
+    } else if (/network error|failed to open/i.test(msg)) {
+      logLine("Could not open the scanner port. Unplug the USB cable, plug it back in, and tap Connect to radio again.");
+      setStatus("Could not open the scanner port.", false);
+    } else {
+      logLine("Error: " + msg);
+      setStatus("Error: " + msg, false);
+    }
+  }
+}
+async function disconnect(){
+  if (S.poll) { clearInterval(S.poll); S.poll = null; }
+  if (S.demo) stopDemo();
+  if (S.serial) { await S.serial.disconnect(); S.serial = null; }
+  S.connected = false;
+  S.sts = EMPTY_STS;
+  setStatus("Not connected.", false);
+  renderMirror();
+}
+async function reconnect(){
+  await disconnect();
+  await connect();
+}
+
+/* ---- demo mode ---- */
+function startDemo(){
+  if (S.connected) { setStatus("Disconnect from the radio first, then use Demo mode.", false); return; }
+  S.demo = true;
+  S.demoIdx = 0;
+  S.demoStatus = null;
+  S.sts = parseSts(DEMO_FRAMES[0]);
+  S.vol = S.sts.vol !== null ? S.sts.vol : 10;
+  S.sql = S.sts.sql !== null ? S.sts.sql : 2;
+  setVolLabel(S.vol);
+  setSqlLabel(S.sql);
+  $("demoNote").hidden = false;
+  $("btnDemo").setAttribute("aria-pressed", "true");
+  setStatus("Demo mode: simulated screen for the " + S.model + ".", true);
+  logLine("Demo mode on. Simulated screens, not a real radio.");
+  renderMirror();
+  S.demoTimer = setInterval(function(){
+    S.demoIdx = (S.demoIdx + 1) % DEMO_FRAMES.length;
+    S.sts = parseSts(DEMO_FRAMES[S.demoIdx]);
+    if (S.sts.vol !== null) { S.vol = S.sts.vol; setVolLabel(S.vol); }
+    if (S.sts.sql !== null) { S.sql = S.sts.sql; setSqlLabel(S.sql); }
+    renderMirror();
+  }, 2500);
+}
+function stopDemo(){
+  if (S.demoTimer) { clearInterval(S.demoTimer); S.demoTimer = null; }
+  S.demo = false;
+  S.demoStatus = null;
+  $("demoNote").hidden = true;
+  $("btnDemo").setAttribute("aria-pressed", "false");
+  if (!S.connected) { S.sts = EMPTY_STS; renderMirror(); }
+}
+
+/* ---- keys ---- */
+var KEY_LABELS = {
+  A: "System", B: "Department", C: "Channel", M: "Menu", E: "Yes",
+  "<": "Left arrow", ">": "Right arrow", ".": "Decimal point",
+  S: "Scan", H: "Hold", L: "Avoid", Y: "Replay", Z: "ZIP services",
+  F: "Function", "^": "Rotary push"
+};
+function keyLabel(code){
+  if (KEY_LABELS[code]) return KEY_LABELS[code];
+  return "Digit " + code;
+}
+async function sendKey(code){
+  if (!S.connected && !S.demo) {
+    setStatus("Connect to the radio first, or use Demo mode.", false);
+    return;
+  }
+  if (S.demo) { demoKey(code); return; }
+  logLine("> KEY," + code + ",P");
+  var reply = await S.serial.send("KEY," + code + ",P");
+  logLine("< " + reply);
+}
+function demoKey(code){
+  logLine("Demo: " + keyLabel(code) + " pressed.");
+  if (code === "H") { S.demoStatus = "Hold"; renderMirror(); }
+  if (code === "S") { S.demoStatus = null; renderMirror(); }
+}
+document.querySelectorAll(".keypad button").forEach(function(b){
+  b.addEventListener("click", function(){
+    sendKey(b.getAttribute("data-code"));
+  });
+});
+
+/* ---- volume and squelch ----
+   Direct commands, copied from ScanPilot Live Control: VOL sets 0 to
+   29, SQL sets 0 to 19. The slider sends on release, and the STS poll
+   keeps the slider honest about the radio's real level. In demo mode
+   the slider just sets the demo level. */
+async function sendVol(v){
+  v = Math.max(0, Math.min(29, v));
+  S.vol = v;
+  setVolLabel(v);
+  if (S.demo) { logLine("Demo: volume set to " + v + "."); return; }
+  if (!S.connected) return;
+  logLine("> VOL," + v);
+  logLine("< " + await S.serial.send("VOL," + v));
+}
+async function sendSql(v){
+  v = Math.max(0, Math.min(19, v));
+  S.sql = v;
+  setSqlLabel(v);
+  if (S.demo) { logLine("Demo: squelch set to " + v + "."); return; }
+  if (!S.connected) return;
+  logLine("> SQL," + v);
+  logLine("< " + await S.serial.send("SQL," + v));
+}
+$("volSlider").addEventListener("input", function(){
+  S.sliderTouched = Date.now();
+  setVolLabel(+$("volSlider").value);
+});
+$("volSlider").addEventListener("change", function(){
+  S.sliderTouched = Date.now();
+  sendVol(+$("volSlider").value);
+});
+$("sqlSlider").addEventListener("input", function(){
+  S.sliderTouched = Date.now();
+  setSqlLabel(+$("sqlSlider").value);
+});
+$("sqlSlider").addEventListener("change", function(){
+  S.sliderTouched = Date.now();
+  sendSql(+$("sqlSlider").value);
+});
+$("volDown").addEventListener("click", function(){
+  if (!S.connected && !S.demo) { setStatus("Connect to the radio first, or use Demo mode.", false); return; }
+  sendVol(S.vol - 1);
+});
+$("volUp").addEventListener("click", function(){
+  if (!S.connected && !S.demo) { setStatus("Connect to the radio first, or use Demo mode.", false); return; }
+  sendVol(S.vol + 1);
+});
+$("sqlDown").addEventListener("click", function(){
+  if (!S.connected && !S.demo) { setStatus("Connect to the radio first, or use Demo mode.", false); return; }
+  sendSql(S.sql - 1);
+});
+$("sqlUp").addEventListener("click", function(){
+  if (!S.connected && !S.demo) { setStatus("Connect to the radio first, or use Demo mode.", false); return; }
+  sendSql(S.sql + 1);
+});
+
+/* ---- buttons and model ---- */
+$("btnConnect").addEventListener("click", connect);
+$("btnReconnect").addEventListener("click", reconnect);
+$("btnDisconnect").addEventListener("click", disconnect);
+$("btnDemo").addEventListener("click", function(){
+  if (S.demo) { stopDemo(); setStatus("Not connected.", false); }
+  else startDemo();
+});
+$("modelSel").addEventListener("change", function(){
+  S.model = $("modelSel").value;
+  if (S.demo) {
+    S.sts = parseSts(DEMO_FRAMES[S.demoIdx]);
+    renderMirror();
+  } else if (!S.connected) {
+    renderMirror();
+  }
+});
+
+/* ---- init ---- */
+if (!UnidenSerial.supported()) {
+  setStatus("Live USB control needs Chrome, Edge, or Opera on desktop (Web Serial API).", false);
+  logLine("Web Serial is not in this browser. Use Chrome, Edge, or Opera on a desktop computer.");
+}
+renderMirror();
+</script>
+</body>
+</html>
